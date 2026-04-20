@@ -1,0 +1,70 @@
+# agent.yaml — Coordinator Agent
+# Describes how to run, configure, and deploy the coordinator-agent independently.
+
+agent:
+  name: coordinator-agent
+  version: "3.0.0"
+  description: >
+    LangGraph-based orchestrator for the multi-agent system.
+    Routes user requests to weather-agent, packing-agent, and/or assistant-agent
+    via the A2A protocol, then synthesises a final answer.
+  entrypoint: coordinator_agent:app
+  port: 8110
+
+# ── Runtime ──────────────────────────────────────────────────────────────────
+runtime:
+  command: python -m uvicorn coordinator_agent:app --host 0.0.0.0 --port 8110
+  python_version: "3.11"
+  requirements: requirements.txt
+
+# ── Environment variables ─────────────────────────────────────────────────────
+env:
+  COORDINATOR_URL:
+    default: http://127.0.0.1:8110
+  ASSISTANT_AGENT_URL:
+    default: http://assistant-agent:8111   # Docker service name when running via compose
+    description: A2A base URL of the assistant-agent.
+  WEATHER_AGENT_URL:
+    default: http://weather-agent:8112
+    description: A2A base URL of the weather-agent.
+  PACKING_AGENT_URL:
+    default: http://packing-agent:8113
+    description: A2A base URL of the packing-agent.
+  AZURE_OPENAI_BASE_URL:
+    required: true
+    description: Azure OpenAI endpoint for LLM-based routing.
+  AZURE_OPENAI_API_KEY:
+    required: true
+    secret: true
+  AZURE_OPENAI_MODEL:
+    default: gpt-4.1
+  REQUEST_TIMEOUT_SECONDS:
+    default: "30"
+  TASK_POLL_INTERVAL_SECONDS:
+    default: "0.4"
+
+# ── Docker ────────────────────────────────────────────────────────────────────
+docker:
+  image: local-multi-agent/coordinator-agent:3.0.0
+  dockerfile: agents/coordinator_agent/Dockerfile
+  build_context: .
+  ports:
+    - "8110:8110"
+  healthcheck:
+    path: /health
+    interval: 10s
+  # Coordinator must start after the worker agents are healthy
+  depends_on:
+    - weather-agent
+    - packing-agent
+    - assistant-agent
+
+# ── Endpoints advertised ──────────────────────────────────────────────────────
+endpoints:
+  health:   GET  /health
+  history:  GET  /history
+  chat:     POST /chat
+  traces:   GET  /traces
+  trace:    GET  /traces/{trace_id}
+  story:    GET  /story/{trace_id}
+  card:     GET  /.well-known/agent-card.json

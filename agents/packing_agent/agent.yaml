@@ -1,0 +1,54 @@
+# agent.yaml — Packing Agent
+# Describes how to run, configure, and deploy the packing-agent independently.
+
+agent:
+  name: packing-agent
+  version: "1.0.0"
+  description: >
+    Clothing and gear recommendation agent.
+    Takes structured weather data (from weather-agent) plus an activity label
+    and returns a curated clothing list with extra items and contextual notes.
+  entrypoint: packing_agent:app
+  port: 8113
+
+# ── Runtime ──────────────────────────────────────────────────────────────────
+runtime:
+  command: python -m uvicorn packing_agent:app --host 0.0.0.0 --port 8113
+  python_version: "3.11"
+  requirements: requirements.txt
+
+# ── Environment variables ─────────────────────────────────────────────────────
+env:
+  # No OpenAI key required — this agent uses only rule-based logic.
+  PACKING_AGENT_URL:
+    default: http://127.0.0.1:8113
+    description: Public base URL this agent advertises in its A2A agent-card.
+
+# ── Docker ────────────────────────────────────────────────────────────────────
+docker:
+  image: local-multi-agent/packing-agent:1.0.0
+  dockerfile: agents/packing_agent/Dockerfile
+  build_context: .
+  ports:
+    - "8113:8113"
+  healthcheck:
+    path: /health
+    interval: 10s
+
+# ── A2A / MCP endpoints advertised ───────────────────────────────────────────
+endpoints:
+  health:  GET  /health
+  history: GET  /history
+  advice:  POST /advice
+  a2a:     POST /a2a
+  mcp:     POST /mcp
+  card:    GET  /.well-known/agent-card.json
+
+# ── Skills ────────────────────────────────────────────────────────────────────
+skills:
+  - id: recommend_packing
+    description: Recommend clothing and small items based on weather and activity.
+    input:
+      weather:   object   # structured weather dict from weather-agent
+      activity:  string   # e.g. "evening walk", "commute"
+      user_goal: string   # original user request for context

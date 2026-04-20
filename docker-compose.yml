@@ -1,0 +1,121 @@
+# docker-compose.yml
+# Runs all four agents as isolated containers on a shared internal network.
+# Each image is built from the repo root so COPY commands can reach common/ and requirements.txt.
+#
+# Usage:
+#   docker compose up --build         # build + start everything
+#   docker compose up -d              # detached
+#   docker compose logs -f coordinator-agent
+#
+# Env vars: copy .env.example to .env and fill in your Azure OpenAI credentials.
+
+version: "3.9"
+
+networks:
+  agents-net:
+    driver: bridge
+
+x-common-env: &common-env
+  AZURE_OPENAI_BASE_URL: ${AZURE_OPENAI_BASE_URL}
+  AZURE_OPENAI_API_KEY: ${AZURE_OPENAI_API_KEY}
+  AZURE_OPENAI_MODEL: ${AZURE_OPENAI_MODEL:-gpt-4.1}
+  REQUEST_TIMEOUT_SECONDS: ${REQUEST_TIMEOUT_SECONDS:-30}
+  TASK_POLL_INTERVAL_SECONDS: ${TASK_POLL_INTERVAL_SECONDS:-0.4}
+
+services:
+
+  # ── Weather Agent ────────────────────────────────────────────────────────────
+  weather-agent:
+    build:
+      context: .              # repo root — so COPY common/ works
+      dockerfile: agents/weather_agent/Dockerfile
+    image: local-multi-agent/weather-agent:2.0.0
+    container_name: weather-agent
+    networks: [agents-net]
+    ports:
+      - "8112:8112"
+    environment:
+      WEATHER_AGENT_URL: http://weather-agent:8112
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request; urllib.request.urlopen('http://localhost:8112/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    restart: unless-stopped
+
+  # ── Packing Agent ────────────────────────────────────────────────────────────
+  packing-agent:
+    build:
+      context: .
+      dockerfile: agents/packing_agent/Dockerfile
+    image: local-multi-agent/packing-agent:1.0.0
+    container_name: packing-agent
+    networks: [agents-net]
+    ports:
+      - "8113:8113"
+    environment:
+      PACKING_AGENT_URL: http://packing-agent:8113
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request; urllib.request.urlopen('http://localhost:8113/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    restart: unless-stopped
+
+  # ── Assistant Agent ──────────────────────────────────────────────────────────
+  assistant-agent:
+    build:
+      context: .
+      dockerfile: agents/assistant_agent/Dockerfile
+    image: local-multi-agent/assistant-agent:2.0.0
+    container_name: assistant-agent
+    networks: [agents-net]
+    ports:
+      - "8111:8111"
+    environment:
+      <<: *common-env
+      ASSISTANT_AGENT_URL: http://assistant-agent:8111
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request; urllib.request.urlopen('http://localhost:8111/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    restart: unless-stopped
+
+  # ── Coordinator Agent ────────────────────────────────────────────────────────
+  coordinator-agent:
+    build:
+      context: .
+      dockerfile: agents/coordinator_agent/Dockerfile
+    image: local-multi-agent/coordinator-agent:3.0.0
+    container_name: coordinator-agent
+    networks: [agents-net]
+    ports:
+      - "8110:8110"
+    environment:
+      <<: *common-env
+      COORDINATOR_URL: http://coordinator-agent:8110
+      ASSISTANT_AGENT_URL: http://assistant-agent:8111
+      WEATHER_AGENT_URL: http://weather-agent:8112
+      PACKING_AGENT_URL: http://packing-agent:8113
+    depends_on:
+      weather-agent:
+        condition: service_healthy
+      packing-agent:
+        condition: service_healthy
+      assistant-agent:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request; urllib.request.urlopen('http://localhost:8110/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped

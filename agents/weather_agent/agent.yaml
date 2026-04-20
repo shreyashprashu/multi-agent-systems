@@ -1,0 +1,53 @@
+# agent.yaml — Weather Agent
+# This file describes how to run, configure, and deploy the weather-agent independently.
+
+agent:
+  name: weather-agent
+  version: "2.0.0"
+  description: >
+    Live weather agent backed by the free Open-Meteo API.
+    Accepts a city name and returns structured current weather data
+    (temperature, humidity, wind speed, condition code).
+  entrypoint: weather_agent:app
+  port: 8112
+
+# ── Runtime ──────────────────────────────────────────────────────────────────
+runtime:
+  command: python -m uvicorn weather_agent:app --host 0.0.0.0 --port 8112
+  python_version: "3.11"
+  requirements: requirements.txt
+
+# ── Environment variables ─────────────────────────────────────────────────────
+env:
+  # No OpenAI key required — this agent uses only the free Open-Meteo API.
+  WEATHER_AGENT_URL:
+    default: http://127.0.0.1:8112
+    description: Public base URL this agent advertises in its A2A agent-card.
+
+# ── Docker ────────────────────────────────────────────────────────────────────
+docker:
+  image: local-multi-agent/weather-agent:2.0.0
+  dockerfile: agents/weather_agent/Dockerfile
+  # Build from repo root so COPY can reach common/ and requirements.txt
+  build_context: .
+  ports:
+    - "8112:8112"
+  healthcheck:
+    path: /health
+    interval: 10s
+
+# ── A2A / MCP endpoints advertised ───────────────────────────────────────────
+endpoints:
+  health:   GET  /health
+  history:  GET  /history
+  weather:  GET  /weather?city={city}
+  a2a:      POST /a2a
+  mcp:      POST /mcp
+  card:     GET  /.well-known/agent-card.json
+
+# ── Skills ────────────────────────────────────────────────────────────────────
+skills:
+  - id: get_current_weather
+    description: Fetch real-time weather for any city via Open-Meteo.
+    input:
+      city: string   # required

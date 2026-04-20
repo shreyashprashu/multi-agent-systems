@@ -1,0 +1,64 @@
+# agent.yaml — Assistant Agent
+# Describes how to run, configure, and deploy the assistant-agent independently.
+
+agent:
+  name: assistant-agent
+  version: "2.0.0"
+  description: >
+    General-purpose Azure OpenAI assistant agent.
+    Accepts a user message and optional context (weather, packing advice)
+    from other agents and synthesises a clear, practical final answer.
+  entrypoint: assistant_agent:app
+  port: 8111
+
+# ── Runtime ──────────────────────────────────────────────────────────────────
+runtime:
+  command: python -m uvicorn assistant_agent:app --host 0.0.0.0 --port 8111
+  python_version: "3.11"
+  requirements: requirements.txt
+
+# ── Environment variables ─────────────────────────────────────────────────────
+env:
+  ASSISTANT_AGENT_URL:
+    default: http://127.0.0.1:8111
+    description: Public base URL this agent advertises in its A2A agent-card.
+  AZURE_OPENAI_BASE_URL:
+    required: true
+    description: Azure OpenAI endpoint, e.g. https://my-resource.openai.azure.com/
+  AZURE_OPENAI_API_KEY:
+    required: true
+    secret: true
+    description: Azure OpenAI API key.
+  AZURE_OPENAI_MODEL:
+    default: gpt-4.1
+    description: Model deployment name on your Azure OpenAI resource.
+
+# ── Docker ────────────────────────────────────────────────────────────────────
+docker:
+  image: local-multi-agent/assistant-agent:2.0.0
+  dockerfile: agents/assistant_agent/Dockerfile
+  build_context: .
+  ports:
+    - "8111:8111"
+  healthcheck:
+    path: /health
+    interval: 10s
+
+# ── A2A / MCP endpoints advertised ───────────────────────────────────────────
+endpoints:
+  health:  GET  /health
+  history: GET  /history
+  chat:    POST /chat
+  a2a:     POST /a2a
+  mcp:     POST /mcp
+  card:    GET  /.well-known/agent-card.json
+
+# ── Skills ────────────────────────────────────────────────────────────────────
+skills:
+  - id: answer_user_request
+    description: >
+      Generate a helpful, synthesised answer for any user question,
+      optionally enriched with weather/packing context from other agents.
+    input:
+      message: string   # required
+      context: object   # optional — weather/packing dicts
